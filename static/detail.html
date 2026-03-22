@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>病历详情 - EMR 时间戳异常检测</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <a href="index.html" class="logo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                EMR 时间戳异常检测
+            </a>
+        </div>
+    </header>
+
+    <main>
+        <div class="container">
+            <div class="card">
+                <a href="result.html" class="back-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M15 19l-7-7 7-7"/>
+                    </svg>
+                    返回结果列表
+                </a>
+            </div>
+
+            <div class="card">
+                <div class="detail-header">
+                    <div>
+                        <h1 id="recordId" style="font-size: 1.5rem; margin-bottom: 4px;">病历详情</h1>
+                        <p id="recordMeta" style="color: var(--text-secondary); font-size: 0.875rem;"></p>
+                    </div>
+                    <div class="score-circle" id="scoreCircle">
+                        <span id="scoreValue">0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">各维度异常分数</h2>
+                <div class="dimension-cards" id="dimensionCards">
+                    <!-- 动态填充 -->
+                </div>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">异常因素分析</h2>
+                <div id="factorsList" style="line-height: 1.8;">
+                    <!-- 动态填充 -->
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <h2 class="card-title" style="margin-bottom: 0;">可疑操作标注</h2>
+                    <button class="btn btn-secondary" onclick="exportDetailReport()">导出本页报告</button>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 16px;">
+                    <div>
+                        <h3 style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 12px;">异常维度雷达图</h3>
+                        <div style="height: 280px;">
+                            <canvas id="anomalyRadarChart"></canvas>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 style="font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 12px;">可疑操作时间线</h3>
+                        <div id="anomalyTimelineList" style="position: relative; padding-left: 24px; border-left: 2px solid var(--border-color); margin-left: 12px;">
+                            <!-- 动态填充：时间轴列表 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">编辑时间轴</h2>
+                <div style="height: 300px; margin-top: 16px;">
+                    <canvas id="editTimelineChart"></canvas>
+                </div>
+                <p id="timelineHint" style="font-size: 0.8125rem; color: var(--text-secondary); margin-top: 8px; text-align: center;"></p>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">原始评分数据</h2>
+                <div class="table-container">
+                    <table id="rawDataTable">
+                        <thead>
+                            <tr>
+                                <th>维度</th>
+                                <th>分数</th>
+                                <th>权重</th>
+                                <th>加权分数</th>
+                                <th>详情</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rawDataTableBody">
+                            <!-- 动态填充 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="charts.js"></script>
+    <script>
+        let currentReport = null;
+        let analysisResult = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const stored = sessionStorage.getItem('analysisResult');
+            if (!stored) {
+                window.location.href = 'index.html';
+                return;
+            }
+
+            analysisResult = JSON.parse(stored);
+
+            // 获取 URL 参数中的 index
+            const params = new URLSearchParams(window.location.search);
+            const index = parseInt(params.get('index'), 10);
+
+            if (isNaN(index) || index < 0 || index >= analysisResult.reports.length) {
+                window.location.href = 'result.html';
+                return;
+            }
+
+            currentReport = analysisResult.reports[index];
+            renderDetail();
+        });
+
+        function renderDetail() {
+            // 基本信息
+            document.getElementById('recordId').textContent = '病历ID: ' + (currentReport.record_id || 'N/A');
+            document.getElementById('recordMeta').textContent = `综合异常评分: ${currentReport.overall_score.toFixed(2)} | 异常等级: ${getLevelLabel(currentReport.anomaly_level)}`;
+
+            // 综合评分圆圈
+            const scoreCircle = document.getElementById('scoreCircle');
+            scoreCircle.className = 'score-circle ' + getScoreClass(currentReport.overall_score);
+            document.getElementById('scoreValue').textContent = currentReport.overall_score.toFixed(2);
+
+            // 维度卡片
+            renderDimensionCards();
+
+            // 异常因素
+            renderFactors();
+
+            // 可疑操作标注（雷达图 + 时间线）
+            renderAnomalyRadar();
+            renderAnomalyTimelineList();
+
+            // 编辑时间轴图表
+            renderEditTimelineChart();
+
+            // 原始评分数据
+            renderRawDataTable();
+        }
+
+        function getLevelLabel(level) {
+            const labels = { high: '高度疑似', suspect: '疑似', normal: '正常' };
+            return labels[level] || level;
+        }
+
+        function getScoreClass(score) {
+            if (score >= 0.7) return 'high';
+            if (score >= 0.4) return 'medium';
+            return 'low';
+        }
+
+        function renderDimensionCards() {
+            const container = document.getElementById('dimensionCards');
+            const dimensions = [
+                { key: 'interval_score', name: '时间间隔', score: currentReport.interval_score },
+                { key: 'duration_score', name: '书写时长', score: currentReport.duration_score },
+                { key: 'sequence_score', name: '操作序列', score: currentReport.sequence_score },
+                { key: 'distribution_score', name: '时间分布', score: currentReport.distribution_score }
+            ];
+
+            container.innerHTML = dimensions.map(dim => {
+                if (!dim.score) return '';
+                const scoreClass = getScoreClass(dim.score.score);
+                const percent = Math.round(dim.score.score * 100);
+                const details = formatDetails(dim.score.details);
+
+                return `
+                    <div class="dimension-card">
+                        <div class="dim-header">
+                            <span class="dim-name">${dim.name}</span>
+                            <span class="dim-score" style="color: var(--${scoreClass === 'high' ? 'danger' : scoreClass === 'medium' ? 'warning' : 'success'}-color)">${dim.score.score.toFixed(2)}</span>
+                        </div>
+                        <div class="dim-bar">
+                            <div class="fill ${scoreClass}" style="width: ${percent}%"></div>
+                        </div>
+                        <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 8px;">
+                            权重: ${dim.score.weight} | 加权: ${dim.score.weighted_score.toFixed(2)}
+                        </div>
+                        <div style="font-size: 0.8125rem; color: var(--text-secondary); margin-top: 8px; line-height: 1.5;">
+                            ${details}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function formatDetails(details) {
+            if (!details) return '无';
+            if (typeof details === 'string') return details;
+            if (Array.isArray(details)) return details.slice(0, 3).join('; ');
+            if (typeof details === 'object') {
+                const entries = Object.entries(details).slice(0, 3);
+                return entries.map(([k, v]) => `${k}: ${v}`).join('; ');
+            }
+            return String(details);
+        }
+
+        function renderFactors() {
+            const container = document.getElementById('factorsList');
+            const factors = currentReport.primary_factors || [];
+
+            if (factors.length === 0) {
+                container.innerHTML = '<p style="color: var(--text-secondary);">未检测到明显异常因素</p>';
+                return;
+            }
+
+            container.innerHTML = factors.map((factor, i) => `
+                <div style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-color);">
+                    <span class="badge badge-high" style="flex-shrink: 0;">${i + 1}</span>
+                    <span>${factor}</span>
+                </div>
+            `).join('');
+        }
+
+        function renderAnomalyRadar() {
+            const canvas = document.getElementById('anomalyRadarChart');
+            if (window.EMRCharts) {
+                window.EMRCharts.renderAnomalyTimeline(canvas, currentReport);
+            }
+        }
+
+        function renderAnomalyTimelineList() {
+            const container = document.getElementById('anomalyTimelineList');
+            const factors = currentReport.primary_factors || [];
+
+            if (factors.length === 0) {
+                container.innerHTML = '<p style="color: var(--text-secondary);">无可疑操作记录</p>';
+                return;
+            }
+
+            // 生成时间轴列表
+            container.innerHTML = factors.map((factor, i) => `
+                <div style="position: relative; padding: 12px 16px; margin-bottom: 12px; background: var(--bg-color); border-radius: var(--radius-md);">
+                    <div style="position: absolute; left: -29px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: var(--danger-color);"></div>
+                    <div style="font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 4px;">可疑操作 #${i + 1}</div>
+                    <div>${factor}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderEditTimelineChart() {
+            const canvas = document.getElementById('editTimelineChart');
+            const hint = document.getElementById('timelineHint');
+            if (!canvas) return;
+
+            // 从 interval_score.details 中提取时间序列数据
+            const details = currentReport.interval_score?.details;
+            let operations = [];
+
+            if (details && details.intervals && details.intervals.length > 0) {
+                // 根据间隔数据构建模拟时间序列
+                let baseTime = new Date();
+                baseTime.setHours(baseTime.getHours() - 2); // 假设从2小时前开始
+
+                operations = details.intervals.map((interval, i) => ({
+                    time: new Date(baseTime.getTime() + i * interval * 1000),
+                    interval: interval,
+                    is_anomaly: interval < 30  // 小于30秒视为可疑
+                }));
+            } else if (details && details.timestamps && details.timestamps.length > 0) {
+                // 直接使用时间戳数据
+                operations = details.timestamps.map((ts, i) => ({
+                    time: new Date(ts),
+                    interval: details.intervals ? details.intervals[i] : null,
+                    is_anomaly: details.anomalies ? details.anomalies[i] : false
+                }));
+            }
+
+            if (operations.length === 0) {
+                canvas.style.display = 'none';
+                if (hint) hint.textContent = '无可用编辑时间序列数据';
+                return;
+            }
+
+            canvas.style.display = 'block';
+            if (hint) hint.textContent = '图表说明：绿色点为正常操作，红色三角为可疑操作（间隔<30秒）';
+
+            // 调用 charts.js 中的渲染函数
+            if (window.EMRCharts) {
+                window.EMRCharts.renderEditTimeline(canvas, currentReport, operations);
+            }
+        }
+
+        function renderRawDataTable() {
+            const tbody = document.getElementById('rawDataTableBody');
+            const dimensions = [
+                { key: 'interval_score', name: '时间间隔' },
+                { key: 'duration_score', name: '书写时长' },
+                { key: 'sequence_score', name: '操作序列' },
+                { key: 'distribution_score', name: '时间分布' }
+            ];
+
+            tbody.innerHTML = dimensions.map(dim => {
+                const score = currentReport[dim.key];
+                if (!score) return '';
+
+                return `
+                    <tr>
+                        <td>${dim.name}</td>
+                        <td>${score.score.toFixed(4)}</td>
+                        <td>${score.weight}</td>
+                        <td>${score.weighted_score.toFixed(4)}</td>
+                        <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            ${formatDetails(score.details)}
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function exportDetailReport() {
+            const report = {
+                record_id: currentReport.record_id,
+                overall_score: currentReport.overall_score,
+                anomaly_level: currentReport.anomaly_level,
+                is_suspicious: currentReport.is_suspicious,
+                primary_factors: currentReport.primary_factors,
+                interval_score: currentReport.interval_score,
+                duration_score: currentReport.duration_score,
+                sequence_score: currentReport.sequence_score,
+                distribution_score: currentReport.distribution_score,
+                export_time: new Date().toISOString()
+            };
+
+            const data = JSON.stringify(report, null, 2);
+            const blob = new Blob(['\ufeff' + data], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `emr_detail_${currentReport.record_id || 'report'}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+
+            showToast('报告导出成功', 'success');
+        }
+
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast ' + type + ' show';
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+    </script>
+</body>
+</html>

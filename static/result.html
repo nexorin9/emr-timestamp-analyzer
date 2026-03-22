@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分析结果 - EMR 时间戳异常检测</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <a href="index.html" class="logo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                EMR 时间戳异常检测
+            </a>
+        </div>
+    </header>
+
+    <main>
+        <div class="container">
+            <div class="card">
+                <a href="index.html" class="back-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M15 19l-7-7 7-7"/>
+                    </svg>
+                    重新分析
+                </a>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">分析结果概览</h2>
+                <div class="summary-stats" id="summaryStats">
+                    <!-- 动态填充 -->
+                </div>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">异常分布</h2>
+                <div class="table-container">
+                    <table id="levelTable">
+                        <thead>
+                            <tr>
+                                <th>异常等级</th>
+                                <th>数量</th>
+                                <th>占比</th>
+                            </tr>
+                        </thead>
+                        <tbody id="levelTableBody">
+                            <!-- 动态填充 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2 class="card-title">可视化分析</h2>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px;">
+                    <div class="chart-container">
+                        <canvas id="overallScoreChart"></canvas>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="intervalDistChart"></canvas>
+                    </div>
+                    <div class="chart-container" style="height: 300px;">
+                        <canvas id="durationChart"></canvas>
+                    </div>
+                    <div class="chart-container" style="height: 300px;">
+                        <canvas id="heatmapChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <h2 class="card-title" style="margin-bottom: 0;">病历异常列表</h2>
+                    <div>
+                        <button class="btn btn-secondary" onclick="exportJSON()">导出 JSON</button>
+                        <button class="btn btn-secondary" onclick="exportCSV()">导出 CSV</button>
+                    </div>
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <input type="text" id="searchInput" placeholder="搜索病历ID..." style="padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); width: 250px;">
+                    <select id="filterLevel" style="padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-left: 8px;">
+                        <option value="">全部等级</option>
+                        <option value="normal">正常</option>
+                        <option value="suspect">疑似</option>
+                        <option value="high">高度疑似</option>
+                    </select>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>病历ID</th>
+                                <th>综合评分</th>
+                                <th>异常等级</th>
+                                <th>主要因素</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resultsTableBody">
+                            <!-- 动态填充 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="app.js"></script>
+    <script src="charts.js"></script>
+    <script>
+        let analysisResult = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const stored = sessionStorage.getItem('analysisResult');
+            if (!stored) {
+                window.location.href = 'index.html';
+                return;
+            }
+
+            analysisResult = JSON.parse(stored);
+            renderSummary();
+            renderLevelDistribution();
+            renderResultsTable();
+            initSearchAndFilter();
+            renderCharts();
+        });
+
+        function renderSummary() {
+            const stats = document.getElementById('summaryStats');
+            const total = analysisResult.reports.length;
+            const suspicious = analysisResult.reports.filter(r => r.is_suspicious).length;
+            const high = analysisResult.reports.filter(r => r.anomaly_level === 'high').length;
+            const normal = analysisResult.reports.filter(r => r.anomaly_level === 'normal').length;
+
+            stats.innerHTML = `
+                <div class="stat-card">
+                    <div class="number">${total}</div>
+                    <div class="label">总病历数</div>
+                </div>
+                <div class="stat-card">
+                    <div class="number danger">${suspicious}</div>
+                    <div class="label">疑似异常</div>
+                </div>
+                <div class="stat-card">
+                    <div class="number warning">${high}</div>
+                    <div class="label">高度疑似</div>
+                </div>
+                <div class="stat-card">
+                    <div class="number success">${normal}</div>
+                    <div class="label">正常</div>
+                </div>
+            `;
+        }
+
+        function renderLevelDistribution() {
+            const tbody = document.getElementById('levelTableBody');
+            const levelDist = analysisResult.level_distribution || {};
+            const total = analysisResult.reports.length;
+
+            const levels = [
+                { key: 'high', label: '高度疑似', class: 'badge-high' },
+                { key: 'suspect', label: '疑似', class: 'badge-suspect' },
+                { key: 'normal', label: '正常', class: 'badge-normal' }
+            ];
+
+            tbody.innerHTML = levels.map(level => {
+                const count = levelDist[level.key] || 0;
+                const percent = total > 0 ? ((count / total) * 100).toFixed(1) : 0;
+                return `
+                    <tr>
+                        <td><span class="badge ${level.class}">${level.label}</span></td>
+                        <td>${count}</td>
+                        <td>${percent}%</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderResultsTable(reports = analysisResult.reports) {
+            const tbody = document.getElementById('resultsTableBody');
+
+            tbody.innerHTML = reports.map((report, index) => {
+                const levelClass = report.anomaly_level === 'high' ? 'badge-high' :
+                                   report.anomaly_level === 'suspect' ? 'badge-suspect' : 'badge-normal';
+                const levelLabel = report.anomaly_level === 'high' ? '高度疑似' :
+                                   report.anomaly_level === 'suspect' ? '疑似' : '正常';
+                const factors = (report.primary_factors || []).slice(0, 2).join(', ');
+
+                return `
+                    <tr>
+                        <td>${report.record_id || 'N/A'}</td>
+                        <td>${report.overall_score.toFixed(2)}</td>
+                        <td><span class="badge ${levelClass}">${levelLabel}</span></td>
+                        <td style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${factors || '无'}</td>
+                        <td>
+                            <a href="detail.html?index=${index}" class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8125rem;">查看详情</a>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // 搜索和筛选
+        function initSearchAndFilter() {
+            document.getElementById('searchInput').addEventListener('input', filterResults);
+            document.getElementById('filterLevel').addEventListener('change', filterResults);
+        }
+
+        function filterResults() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const level = document.getElementById('filterLevel').value;
+
+            const filtered = analysisResult.reports.filter(r => {
+                const matchSearch = !search || (r.record_id || '').toString().toLowerCase().includes(search);
+                const matchLevel = !level || r.anomaly_level === level;
+                return matchSearch && matchLevel;
+            });
+
+            renderResultsTable(filtered);
+        }
+
+        function exportJSON() {
+            window.EMRApp.exportAsJSON(analysisResult, 'analysis_result.json');
+        }
+
+        function exportCSV() {
+            window.EMRApp.exportAsCSV(analysisResult.reports, 'analysis_result.csv');
+        }
+
+        function renderCharts() {
+            if (window.EMRCharts && analysisResult && analysisResult.reports) {
+                window.EMRCharts.renderResultCharts(analysisResult.reports);
+            }
+        }
+    </script>
+</body>
+</html>

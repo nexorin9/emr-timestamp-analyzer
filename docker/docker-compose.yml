@@ -1,0 +1,132 @@
+# EMR Timestamp Analyzer - Docker Compose Configuration
+# Local development and production environment
+
+services:
+  # ===========================================
+  # API Server Service
+  # ===========================================
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: production
+    container_name: emr-analyzer-api
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LOG_LEVEL=INFO
+    env_file:
+      - ../.env
+    volumes:
+      # Mount data directory for persistent storage
+      - ../data:/app/data:ro
+      # Mount output directory for results
+      - ../output:/app/output
+      # Mount logs directory for debugging
+      - ../logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - emr-network
+
+  # ===========================================
+  # Development Service (with hot reload)
+  # ===========================================
+  api-dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: development
+    container_name: emr-analyzer-api-dev
+    ports:
+      - "8001:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LOG_LEVEL=DEBUG
+    env_file:
+      - ../.env
+    volumes:
+      - ../data:/app/data:ro
+      - ../output:/app/output
+      - ../logs:/app/logs
+      # Enable hot reload by mounting source
+      - ../src:/app/src
+      - ../static:/app/static
+    profiles:
+      - dev
+    restart: unless-stopped
+    networks:
+      - emr-network
+
+  # ===========================================
+  # MySQL Database Service (optional)
+  # ===========================================
+  mysql:
+    image: mysql:8.0
+    container_name: emr-analyzer-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=root_password
+      - MYSQL_DATABASE=emr_analyzer
+      - MYSQL_USER=emr_user
+      - MYSQL_PASSWORD=emr_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    profiles:
+      - with-mysql
+    restart: unless-stopped
+    networks:
+      - emr-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================
+  # PostgreSQL Database Service (optional)
+  # ===========================================
+  postgres:
+    image: postgres:15
+    container_name: emr-analyzer-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=emr_analyzer
+      - POSTGRES_USER=emr_user
+      - POSTGRES_PASSWORD=emr_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    profiles:
+      - with-postgres
+    restart: unless-stopped
+    networks:
+      - emr-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U emr_user -d emr_analyzer"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# ===========================================
+# Networks
+# ===========================================
+networks:
+  emr-network:
+    driver: bridge
+
+# ===========================================
+# Volumes
+# ===========================================
+volumes:
+  mysql_data:
+  postgres_data:

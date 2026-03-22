@@ -1,0 +1,62 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Logs
+logs/
+*.log
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Round metadata (should not be in container)
+*.md
+!README.md
+progress.txt
+task.json
+score.json
+discoveries.json
+memory/
+skills/
+round*/
+
+# Build artifacts
+*.pyc
+*.pyo
+.mypy_cache/
+.ruff_cache/

@@ -1,0 +1,126 @@
+{
+  "data_sources": [
+    {
+      "name": "正常病历样本",
+      "type": "csv",
+      "path": "data/sample_normal.csv",
+      "description": "包含30条正常病历记录，时间间隔、书写时长、操作序列均符合正常医疗文书规范",
+      "columns": {
+        "record_id": "病历记录ID（用于分组同一份病历的多次编辑）",
+        "create_time": "书写时间戳（YYYY-MM-DD HH:MM:SS格式）",
+        "patient_id": "患者ID",
+        "record_type": "病历类型（入院记录、病程记录、手术记录、出院记录、会诊记录）",
+        "department": "科室",
+        "operator": "书写医生",
+        "char_count": "病历字符数"
+      },
+      "expected_anomaly_level": "normal",
+      "characteristics": {
+        "interval_range": "15-30分钟（正常编辑节奏）",
+        "writing_hours": "工作时段（08:00-18:00）",
+        "weekend_ratio": "无周末书写",
+        "duration_per_1000_chars": "约15-30分钟"
+      }
+    },
+    {
+      "name": "异常病历样本",
+      "type": "csv",
+      "path": "data/sample_anomalous.csv",
+      "description": "包含10份疑似后补病历的特征数据，涵盖多种异常模式",
+      "columns": {
+        "record_id": "病历记录ID",
+        "create_time": "书写时间戳",
+        "patient_id": "患者ID",
+        "record_type": "病历类型",
+        "department": "科室",
+        "operator": "书写医生",
+        "char_count": "病历字符数"
+      },
+      "expected_anomaly_level": "highly_suspected",
+      "anomaly_patterns": [
+        {
+          "record_id": "A001",
+          "pattern": "深夜快速保存",
+          "description": "22:30连续5次保存，间隔仅3秒，可能为复制粘贴或模板填充",
+          "affected_dimensions": ["interval", "sequence", "distribution"]
+        },
+        {
+          "record_id": "A002",
+          "pattern": "长时间间隔后补",
+          "description": "1月10日书写后中断，1月20日突然提交，间隔超过10天",
+          "affected_dimensions": ["interval", "duration"]
+        },
+        {
+          "record_id": "A003",
+          "pattern": "深夜手术记录",
+          "description": "凌晨3点书写手术记录，不符合实际手术时间",
+          "affected_dimensions": ["distribution"]
+        },
+        {
+          "record_id": "A004",
+          "pattern": "周末病程记录",
+          "description": "周六书写病程记录，需结合科室排班判断是否异常",
+          "affected_dimensions": ["distribution"]
+        },
+        {
+          "record_id": "A005",
+          "pattern": "书写时长异常短",
+          "description": "2500字手术记录在8分钟内完成，平均每分钟超过300字",
+          "affected_dimensions": ["duration"]
+        },
+        {
+          "record_id": "A006",
+          "pattern": "字符数不变",
+          "description": "连续5次保存但字符数完全不变（均为500字），典型复制粘贴行为",
+          "affected_dimensions": ["sequence"]
+        },
+        {
+          "record_id": "A007",
+          "pattern": "凌晨出院记录",
+          "description": "凌晨1:30书写出院记录，高度可疑",
+          "affected_dimensions": ["distribution"]
+        },
+        {
+          "record_id": "A008",
+          "pattern": "周末+极短时长",
+          "description": "周末1600字入院记录在6分钟内完成",
+          "affected_dimensions": ["duration", "distribution"]
+        },
+        {
+          "record_id": "A009",
+          "pattern": "深夜连续快速保存",
+          "description": "23:30连续4次保存，间隔1-2秒",
+          "affected_dimensions": ["interval", "sequence", "distribution"]
+        },
+        {
+          "record_id": "A010",
+          "pattern": "长期中断后突然完成",
+          "description": "1月5日仅写300字后中断，1月15日一次性补充到2400字",
+          "affected_dimensions": ["interval", "duration"]
+        }
+      ]
+    }
+  ],
+  "detection_config": {
+    "thresholds": {
+      "interval_min": 30,
+      "interval_max": 604800,
+      "duration_min": 300,
+      "sequence_interval": 5
+    },
+    "weights": {
+      "interval": 0.25,
+      "duration": 0.25,
+      "sequence": 0.25,
+      "distribution": 0.25
+    },
+    "anomaly_thresholds": {
+      "normal": 0.3,
+      "suspected": 0.6
+    },
+    "work_hours": {
+      "start": 6,
+      "end": 22
+    }
+  }
+}
